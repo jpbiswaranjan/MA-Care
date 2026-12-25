@@ -1,0 +1,459 @@
+{
+  "entities": {
+    "Doctor": {
+      "title": "Doctor",
+      "description": "Clinic doctor record and schedule reflected on Phase 1 booking and managed in Phase 2 Admin OS.",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "designation": { "type": "string", "maxLength": 120 },
+        "specialization": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "consultationCategory": { "type": "string", "maxLength": 80 },
+        "consultationLocation": { "type": "string", "maxLength": 120 },
+        "qualification": { "type": "string", "maxLength": 160 },
+        "experience": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 600 },
+        "availabilityLabel": { "type": "string", "maxLength": 160 },
+        "availableDays": { "type": "string", "maxLength": 120 },
+        "availableWeekdays": { "type": "array", "maxItems": 7 },
+        "availableDates": { "type": "array", "maxItems": 90 },
+        "blockedDates": { "type": "array", "maxItems": 90 },
+        "scheduleStartDate": { "type": "string", "maxLength": 10 },
+        "scheduleEndDate": { "type": "string", "maxLength": 10 },
+        "dateSchedules": { "type": "object" },
+        "weekdaySchedules": { "type": "object" },
+        "timeSlots": { "type": "array", "maxItems": 48 },
+        "startTime": { "type": "string", "maxLength": 16 },
+        "endTime": { "type": "string", "maxLength": 16 },
+        "slotDurationMinutes": { "type": "integer" },
+        "defaultSlotCapacity": { "type": "integer" },
+        "availabilityStatus": { "type": "string", "enum": ["Available", "On Leave", "Unavailable"] },
+        "photoUrl": { "type": "string", "maxLength": 300000 },
+        "isPlaceholder": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "version": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fullName", "specialization", "active"]
+    },
+    "Specialization": {
+      "title": "Specialization",
+      "description": "Clinic specialization managed by Super Admin.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 400 },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "active"]
+    },
+    "Service": {
+      "title": "Service",
+      "description": "Outpatient clinic service offered to patients.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "description": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "details": { "type": "string", "maxLength": 600 },
+        "iconKey": { "type": "string", "maxLength": 40 },
+        "relatedDoctorId": { "type": "string", "maxLength": 128 },
+        "isPlaceholder": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "integer" }
+      },
+      "required": ["name", "description", "active"]
+    },
+    "DiagnosticService": {
+      "title": "DiagnosticService",
+      "description": "Laboratory and diagnostic test category/service managed by Super Admin.",
+      "type": "object",
+      "properties": {
+        "category": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 500 },
+        "availableWeekdays": { "type": "array", "maxItems": 7 },
+        "timeSlots": { "type": "array", "maxItems": 48 },
+        "defaultSlotCapacity": { "type": "integer" },
+        "isPlaceholder": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["category", "name", "active"]
+    },
+    "ClinicInformation": {
+      "title": "ClinicInformation",
+      "description": "Editable clinic overview, mission, vision, address, hours, and contact metadata.",
+      "type": "object",
+      "properties": {
+        "clinicName": { "type": "string", "maxLength": 120 },
+        "tagline": { "type": "string", "maxLength": 180 },
+        "introduction": { "type": "string", "maxLength": 1200 },
+        "mission": { "type": "string", "maxLength": 800 },
+        "vision": { "type": "string", "maxLength": 800 },
+        "approach": { "type": "string", "maxLength": 800 },
+        "facilitiesSummary": { "type": "string", "maxLength": 800 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "whatsappNumber": { "type": "string", "maxLength": 32 },
+        "whatsappDisplay": { "type": "string", "maxLength": 32 },
+        "email": { "type": "string", "maxLength": 160 },
+        "address": { "type": "string", "maxLength": 400 },
+        "landmark": { "type": "string", "maxLength": 200 },
+        "openingHoursLabel": { "type": "string", "maxLength": 300 },
+        "mapsUrl": { "type": "string", "maxLength": 400 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicName", "phone", "address"]
+    },
+    "ClinicSettings": {
+      "title": "ClinicSettings",
+      "description": "Operational settings controlled by Super Admin (token format, reset policy, WhatsApp template, Google Sheet link).",
+      "type": "object",
+      "properties": {
+        "tokenPrefix": { "type": "string", "minLength": 1, "maxLength": 4 },
+        "tokenPadding": { "type": "integer" },
+        "tokenResetPolicy": { "type": "string", "enum": ["daily", "monthly", "never"] },
+        "onlineNumberPrefix": { "type": "string", "maxLength": 8 },
+        "offlineNumberPrefix": { "type": "string", "maxLength": 8 },
+        "numberPadding": { "type": "integer" },
+        "defaultSlotCapacity": { "type": "integer" },
+        "whatsappDestination": { "type": "string", "maxLength": 20 },
+        "whatsappTemplate": { "type": "string", "maxLength": 1200 },
+        "googleSpreadsheetId": { "type": "string", "maxLength": 120 },
+        "googleSpreadsheetUrl": { "type": "string", "maxLength": 300 },
+        "lastSheetsSyncAt": { "type": "string", "maxLength": 64 },
+        "timeZone": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["tokenPrefix", "tokenPadding", "tokenResetPolicy"]
+    },
+    "SocialLink": {
+      "title": "SocialLink",
+      "description": "Editable clinic social media profile link.",
+      "type": "object",
+      "properties": {
+        "platform": { "type": "string", "enum": ["instagram", "facebook", "youtube", "whatsapp"] },
+        "label": { "type": "string", "maxLength": 80 },
+        "handle": { "type": "string", "maxLength": 120 },
+        "url": { "type": "string", "maxLength": 300 },
+        "isPlaceholder": { "type": "boolean" },
+        "active": { "type": "boolean" }
+      },
+      "required": ["platform", "label", "url", "active"]
+    },
+    "GalleryItem": {
+      "title": "GalleryItem",
+      "description": "Clinic building and interior photograph managed by Super Admin.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 64 },
+        "caption": { "type": "string", "maxLength": 500 },
+        "imageUrl": { "type": "string", "maxLength": 300000 },
+        "isRealPhoto": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["title", "category", "imageUrl", "active"]
+    },
+    "TokenCounter": {
+      "title": "TokenCounter",
+      "description": "Atomic sequential queue counter incremented inside booking transactions.",
+      "type": "object",
+      "properties": {
+        "queueId": { "type": "string", "minLength": 4, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "currentSequence": { "type": "integer" },
+        "prefix": { "type": "string", "minLength": 1, "maxLength": 4 },
+        "periodDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["queueId", "currentSequence", "prefix", "periodDate", "updatedAt"]
+    },
+    "AppointmentCounter": {
+      "title": "AppointmentCounter",
+      "description": "Independent sequential counter for official ONLINE (ON-001) and OFFLINE (OFF-001) appointment numbers.",
+      "type": "object",
+      "properties": {
+        "counterId": { "type": "string", "minLength": 4, "maxLength": 64 },
+        "bookingType": { "type": "string", "enum": ["ONLINE", "OFFLINE"] },
+        "currentSequence": { "type": "integer" },
+        "prefix": { "type": "string", "enum": ["ON", "OFF"] },
+        "periodDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["counterId", "bookingType", "currentSequence", "prefix", "periodDate", "updatedAt"]
+    },
+    "AvailabilityLock": {
+      "title": "AvailabilityLock",
+      "description": "PII-free slot capacity & schedule control record supporting multiple patients per slot.",
+      "type": "object",
+      "properties": {
+        "doctorId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "timeSlot": { "type": "string", "minLength": 4, "maxLength": 24 },
+        "status": { "type": "string", "enum": ["open", "booked", "full", "blocked"] },
+        "tokenNumber": { "type": "integer" },
+        "capacity": { "type": "integer" },
+        "bookedCount": { "type": "integer" },
+        "pendingCount": { "type": "integer" },
+        "enabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["doctorId", "date", "timeSlot", "status"]
+    },
+    "Appointment": {
+      "title": "Appointment",
+      "description": "Private patient appointment record isolated from public reads. Accessible only to authorized Super Admin and Receptionist staff.",
+      "type": "object",
+      "properties": {
+        "referenceId": { "type": "string", "minLength": 8, "maxLength": 40, "pattern": "^MC-[0-9]{6}-[A-Z0-9]{8}$" },
+        "queueId": { "type": "string", "minLength": 4, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slotLockId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tokenNumber": { "type": "integer" },
+        "tokenDisplay": { "type": "string", "maxLength": 12 },
+        "appointmentNumber": { "type": "string", "maxLength": 24 },
+        "bookingType": { "type": "string", "enum": ["ONLINE", "OFFLINE"] },
+        "bookingCategory": { "type": "string", "enum": ["DOCTOR", "LAB"] },
+        "testCategory": { "type": "string", "maxLength": 120 },
+        "testName": { "type": "string", "maxLength": 160 },
+        "referringDoctor": { "type": "string", "maxLength": 120 },
+        "queuePosition": { "type": "integer" },
+        "patientName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "mobileNumber": { "type": "string", "minLength": 10, "maxLength": 16, "pattern": "^\\+?[0-9]{10,15}$" },
+        "age": { "type": "integer" },
+        "doctorId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "doctorName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "specialization": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "serviceId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serviceName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "appointmentDay": { "type": "string", "maxLength": 32 },
+        "timeSlot": { "type": "string", "minLength": 4, "maxLength": 24 },
+        "reason": { "type": "string", "maxLength": 500 },
+        "source": { "type": "string", "enum": ["online", "walk_in", "offline"] },
+        "status": {
+          "type": "string",
+          "enum": ["Pending Approval", "Confirmed", "Booked", "Checked In", "Waiting", "In Consultation", "Completed", "Denied", "Cancelled", "No Show"]
+        },
+        "whatsappStatus": { "type": "string", "enum": ["pending", "sent", "unconfigured", "failed"] },
+        "confirmationMessageStatus": { "type": "string", "enum": ["NOT SENT", "OPENED / AWAITING SEND", "SENT", "FAILED"] },
+        "confirmationOpenedAtIso": { "type": "string", "maxLength": 64 },
+        "notes": { "type": "string", "maxLength": 600 },
+        "decidedBy": { "type": "string", "maxLength": 160 },
+        "decidedAtIso": { "type": "string", "maxLength": 64 },
+        "confirmedAtIso": { "type": "string", "maxLength": 64 },
+        "confirmedAtMs": { "type": "integer" },
+        "clientOpId": { "type": "string", "maxLength": 80 },
+        "updatedBy": { "type": "string", "maxLength": 160 },
+        "version": { "type": "integer" },
+        "lastSyncOpId": { "type": "string", "maxLength": 80 },
+        "kanbanStage": { "type": "string", "enum": ["checked_in", "vitals_triage", "with_doctor", "billing_pharmacy"] },
+        "gender": { "type": "string", "maxLength": 24 },
+        "billingStatus": { "type": "string", "enum": ["Pending", "Paid", "Not Required"] },
+        "checkedInAtIso": { "type": "string", "maxLength": 64 },
+        "vitalsDoneAtIso": { "type": "string", "maxLength": 64 },
+        "doctorStartedAtIso": { "type": "string", "maxLength": 64 },
+        "billingReadyAtIso": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "referenceId", "queueId", "slotLockId", "tokenNumber", "tokenDisplay",
+        "patientName", "mobileNumber", "age", "doctorId", "doctorName",
+        "serviceId", "serviceName", "date", "timeSlot", "reason",
+        "status", "whatsappStatus", "createdAt", "updatedAt"
+      ]
+    },
+    "PublicStatus": {
+      "title": "PublicStatus",
+      "description": "PII-free public lookup record for a patient to check their token status using their unguessable appointment reference.",
+      "type": "object",
+      "properties": {
+        "referenceId": { "type": "string", "minLength": 8, "maxLength": 40, "pattern": "^MC-[0-9]{6}-[A-Z0-9]{8}$" },
+        "queueId": { "type": "string", "minLength": 4, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tokenNumber": { "type": "integer" },
+        "tokenDisplay": { "type": "string", "maxLength": 12 },
+        "appointmentNumber": { "type": "string", "maxLength": 24 },
+        "bookingType": { "type": "string", "enum": ["ONLINE", "OFFLINE"] },
+        "bookingCategory": { "type": "string", "enum": ["DOCTOR", "LAB"] },
+        "testCategory": { "type": "string", "maxLength": 120 },
+        "testName": { "type": "string", "maxLength": 160 },
+        "queuePosition": { "type": "integer" },
+        "doctorId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "doctorName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "specialization": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "serviceName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "appointmentDay": { "type": "string", "maxLength": 32 },
+        "timeSlot": { "type": "string", "minLength": 4, "maxLength": 24 },
+        "status": {
+          "type": "string",
+          "enum": ["Pending Approval", "Confirmed", "Booked", "Checked In", "Waiting", "In Consultation", "Completed", "Denied", "Cancelled", "No Show"]
+        },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "referenceId", "queueId", "tokenNumber", "tokenDisplay",
+        "doctorId", "doctorName", "serviceName", "date", "timeSlot",
+        "status", "updatedAt"
+      ]
+    },
+    "LaboratoryRequest": {
+      "title": "LaboratoryRequest",
+      "description": "Laboratory test request managed by Super Admin and Laboratory Staff.",
+      "type": "object",
+      "properties": {
+        "patientName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "patientReference": { "type": "string", "maxLength": 64 },
+        "requestedTest": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "requestDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "status": { "type": "string", "enum": ["Test Requested", "Pending", "In Progress", "Completed"] },
+        "assignedStaffEmail": { "type": "string", "maxLength": 160 },
+        "assignedStaffName": { "type": "string", "maxLength": 120 },
+        "completedBy": { "type": "string", "maxLength": 160 },
+        "completedAtIso": { "type": "string", "maxLength": 64 },
+        "notes": { "type": "string", "maxLength": 600 },
+        "statusHistory": { "type": "array", "maxItems": 30 },
+        "labKanbanStage": { "type": "string", "enum": ["ordered", "sample_collected", "testing_processing", "report_ready"] },
+        "sampleCollectedAtIso": { "type": "string", "maxLength": 64 },
+        "testingStartedAtIso": { "type": "string", "maxLength": 64 },
+        "reportReadyAtIso": { "type": "string", "maxLength": 64 },
+        "reportUrl": { "type": "string", "maxLength": 500 },
+        "reportNotes": { "type": "string", "maxLength": 800 },
+        "version": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["patientName", "requestedTest", "requestDate", "status", "createdAt", "updatedAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Audit trail of appointment, token, doctor, lab, gallery, staff, settings, and sync events.",
+      "type": "object",
+      "properties": {
+        "entityType": { "type": "string", "maxLength": 40 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string", "maxLength": 80 },
+        "summary": { "type": "string", "maxLength": 400 },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "maxLength": 40 },
+        "previousValue": { "type": "string", "maxLength": 400 },
+        "newValue": { "type": "string", "maxLength": 400 },
+        "timestampIso": { "type": "string", "maxLength": 64 },
+        "syncStatus": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["entityType", "entityId", "action", "summary", "actorEmail", "createdAt"]
+    },
+    "SyncLog": {
+      "title": "SyncLog",
+      "description": "Synchronization audit record for Firestore and Google Sheets operations.",
+      "type": "object",
+      "properties": {
+        "operationId": { "type": "string", "maxLength": 80 },
+        "recordType": { "type": "string", "maxLength": 40 },
+        "recordId": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string", "maxLength": 80 },
+        "status": {
+          "type": "string",
+          "enum": ["Synced", "Pending Sync", "Sync Failed", "Server Unavailable", "Google Sheets Unavailable"]
+        },
+        "target": { "type": "string", "enum": ["Firestore", "Google Sheets", "Both"] },
+        "retryCount": { "type": "integer" },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "details": { "type": "string", "maxLength": 400 },
+        "timestampIso": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["operationId", "recordType", "recordId", "status", "target", "createdAt"]
+    },
+    "StaffMember": {
+      "title": "StaffMember",
+      "description": "Role-based clinic staff access entry keyed by lowercase email.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["super_admin", "receptionist", "lab_staff", "doctor"] },
+        "active": { "type": "boolean" },
+        "linkedDoctorId": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "maxLength": 160 },
+        "invitedAtIso": { "type": "string", "maxLength": 64 },
+        "lastUpdatedBy": { "type": "string", "maxLength": 160 },
+        "statusNote": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "displayName", "role", "active"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Legacy UID-keyed admin allowlist document preserved for compatibility.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["owner", "staff", "super_admin", "receptionist", "lab_staff"] },
+        "active": { "type": "boolean" }
+      },
+      "required": ["email", "role", "active"]
+    },
+    "WebsiteContentDoc": {
+      "title": "WebsiteContentDoc",
+      "description": "Draft or published public website content managed by Super Admin via the No-Code Website Editor.",
+      "type": "object",
+      "properties": {
+        "content": { "type": "object" },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "version": { "type": "integer" },
+        "publishedAtIso": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 160 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["content", "updatedBy", "updatedAt"]
+    },
+    "WebsiteVersionDoc": {
+      "title": "WebsiteVersionDoc",
+      "description": "Immutable backup snapshot created automatically before each Website Editor publish.",
+      "type": "object",
+      "properties": {
+        "version": { "type": "integer" },
+        "label": { "type": "string", "maxLength": 140 },
+        "content": { "type": "object" },
+        "publishedBy": { "type": "string", "maxLength": 160 },
+        "publishedAtIso": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["version", "label", "content", "publishedBy", "publishedAtIso", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/doctors/{doctorId}": { "schema": { "$ref": "#/entities/Doctor" }, "description": "Public doctor directory & schedules; managed by Super Admin." },
+    "/specializations/{specId}": { "schema": { "$ref": "#/entities/Specialization" }, "description": "Clinic specializations managed by Super Admin." },
+    "/services/{serviceId}": { "schema": { "$ref": "#/entities/Service" }, "description": "Public clinic service catalog; managed by Super Admin." },
+    "/diagnosticServices/{serviceId}": { "schema": { "$ref": "#/entities/DiagnosticService" }, "description": "Public diagnostic & lab service catalog; managed by Super Admin." },
+    "/clinicInformation/{docId}": { "schema": { "$ref": "#/entities/ClinicInformation" }, "description": "Editable clinic overview, address, phone, and hours." },
+    "/clinicSettings/{docId}": { "schema": { "$ref": "#/entities/ClinicSettings" }, "description": "Clinic OS operational settings (Super Admin only)." },
+    "/socialLinks/{linkId}": { "schema": { "$ref": "#/entities/SocialLink" }, "description": "Editable social media profile links." },
+    "/galleryItems/{itemId}": { "schema": { "$ref": "#/entities/GalleryItem" }, "description": "Clinic building & interior photos (public read of active items, Super Admin write)." },
+    "/tokenCounters/{queueId}": { "schema": { "$ref": "#/entities/TokenCounter" }, "description": "Daily queue counter incremented atomically (+1 only) during confirmed bookings/approvals." },
+    "/appointmentCounters/{counterId}": { "schema": { "$ref": "#/entities/AppointmentCounter" }, "description": "Independent sequential counters for ON-xxx and OFF-xxx appointment numbers." },
+    "/availability/{slotLockId}": { "schema": { "$ref": "#/entities/AvailabilityLock" }, "description": "PII-free slot capacity & schedule control records." },
+    "/appointments/{referenceId}": { "schema": { "$ref": "#/entities/Appointment" }, "description": "Private patient appointments (Super Admin & Receptionist only)." },
+    "/publicStatus/{referenceId}": { "schema": { "$ref": "#/entities/PublicStatus" }, "description": "PII-free status record readable by exact booking reference." },
+    "/laboratoryRequests/{labId}": { "schema": { "$ref": "#/entities/LaboratoryRequest" }, "description": "Laboratory requests managed by Super Admin and Laboratory Staff." },
+    "/activityLogs/{logId}": { "schema": { "$ref": "#/entities/ActivityLog" }, "description": "Append-only audit trail (Super Admin read only)." },
+    "/syncLogs/{logId}": { "schema": { "$ref": "#/entities/SyncLog" }, "description": "Append-only Firestore and Google Sheets sync logs (Super Admin read only)." },
+    "/staffDirectory/{email}": { "schema": { "$ref": "#/entities/StaffMember" }, "description": "Role-based staff directory keyed by lowercase email." },
+    "/admins/{uid}": { "schema": { "$ref": "#/entities/AdminUser" }, "description": "Legacy UID-keyed admin allowlist." },
+    "/websiteContent/{docId}": { "schema": { "$ref": "#/entities/WebsiteContentDoc" }, "description": "Published (public read) and draft (Super Admin only) website content." },
+    "/websiteVersions/{versionId}": { "schema": { "$ref": "#/entities/WebsiteVersionDoc" }, "description": "Immutable website content version snapshots (Super Admin only)." }
+  }
+}

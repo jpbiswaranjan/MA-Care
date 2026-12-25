@@ -1,0 +1,6 @@
+{
+  "name": "Ma Care",
+  "description": "Mobile-first outpatient clinic website for Ma Care in Balasore, Odisha featuring doctor schedules, services, clinic gallery, online appointment booking with sequential tokens (#01, #02…), dedicated confirmation page, WhatsApp notifications, and Google Maps directions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

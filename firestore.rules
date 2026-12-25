@@ -1,0 +1,860 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Shared Security Helpers ----------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function userEmail() {
+      return request.auth.token.email;
+    }
+
+    function hasStaffEntry() {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/staffDirectory/$(userEmail()));
+    }
+
+    function staffRole() {
+      return hasStaffEntry() &&
+        get(/databases/$(database)/documents/staffDirectory/$(userEmail())).data.active == true
+        ? get(/databases/$(database)/documents/staffDirectory/$(userEmail())).data.role
+        : 'none';
+    }
+
+    function isSuperAdmin() {
+      return isVerifiedUser() && (
+        userEmail() == 'jpbiswaranjan04@gmail.com' ||
+        staffRole() == 'super_admin' ||
+        (exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true &&
+          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role in ['owner', 'super_admin'])
+      );
+    }
+
+    function isReceptionist() {
+      return isSuperAdmin() || staffRole() == 'receptionist';
+    }
+
+    function isLabStaff() {
+      return isSuperAdmin() || staffRole() == 'lab_staff';
+    }
+
+    function isDoctor() {
+      return staffRole() == 'doctor';
+    }
+
+    function linkedDoctorId() {
+      return hasStaffEntry() &&
+        get(/databases/$(database)/documents/staffDirectory/$(userEmail())).data.active == true &&
+        'linkedDoctorId' in get(/databases/$(database)/documents/staffDirectory/$(userEmail())).data
+        ? get(/databases/$(database)/documents/staffDirectory/$(userEmail())).data.linkedDoctorId
+        : '';
+    }
+
+    function isOwnDoctorAppointment(docData) {
+      return isDoctor() && linkedDoctorId() != '' && docData.doctorId == linkedDoctorId();
+    }
+
+    function isAnyStaff() {
+      return isSuperAdmin() || staffRole() in ['receptionist', 'lab_staff', 'doctor'];
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailKey(email) {
+      return email is string && email.size() >= 5 && email.size() <= 160 && email.matches('^[^/\\s]+@[^/\\s]+\\.[^/\\s]+$');
+    }
+
+    function isValidRefId(id) {
+      return id is string && id.size() >= 12 && id.size() <= 40 && id.matches('^MC-[0-9]{6}-[A-Z0-9]{8}$');
+    }
+
+    function isValidDateStr(d) {
+      return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidTimeSlot(t) {
+      return t is string && t.size() >= 4 && t.size() <= 24;
+    }
+
+    function isValidPhone(p) {
+      return p is string && p.size() >= 10 && p.size() <= 16 && p.matches('^\\+?[0-9]{10,15}$');
+    }
+
+    function isValidStatus(s) {
+      return s in [
+        'Pending Approval', 'Confirmed', 'Booked', 'Checked In', 'Waiting',
+        'In Consultation', 'Completed', 'Denied', 'Cancelled', 'No Show'
+      ];
+    }
+
+    function isValidLabStatus(s) {
+      return s in ['Test Requested', 'Pending', 'In Progress', 'Completed'];
+    }
+
+    function isValidTokenDisplay(tok) {
+      return tok == '' || tok == 'PENDING' || (tok is string && tok.size() >= 3 && tok.size() <= 12 && tok.matches('^#[0-9]{2,6}$'));
+    }
+
+    function isValidAppointmentNumber(num) {
+      return num == '' || (num is string && num.size() >= 4 && num.size() <= 24 && num.matches('^(ON|OFF)-[0-9]{3,6}$'));
+    }
+
+    // ---------- Entity Validation Blueprints ----------
+    function isValidDoctor(data) {
+      return data.keys().hasAll(['fullName', 'specialization', 'active']) &&
+        data.keys().hasOnly([
+          'fullName', 'designation', 'qualification', 'specialization', 'experience',
+          'description', 'availabilityLabel', 'availableDays', 'availableWeekdays',
+          'availableDates', 'blockedDates', 'timeSlots', 'startTime', 'endTime',
+          'slotDurationMinutes', 'defaultSlotCapacity', 'availabilityStatus', 'photoUrl',
+          'consultationCategory', 'consultationLocation', 'scheduleStartDate',
+          'scheduleEndDate', 'dateSchedules', 'weekdaySchedules',
+          'isPlaceholder', 'active', 'sortOrder', 'version', 'updatedAt'
+        ]) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+        data.specialization is string && data.specialization.size() >= 2 && data.specialization.size() <= 120 &&
+        data.active is bool &&
+        (!('designation' in data) || (data.designation is string && data.designation.size() <= 120)) &&
+        (!('qualification' in data) || (data.qualification is string && data.qualification.size() <= 160)) &&
+        (!('experience' in data) || (data.experience is string && data.experience.size() <= 80)) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 600)) &&
+        (!('availabilityLabel' in data) || (data.availabilityLabel is string && data.availabilityLabel.size() <= 160)) &&
+        (!('availableDays' in data) || (data.availableDays is string && data.availableDays.size() <= 120)) &&
+        (!('availableWeekdays' in data) || (data.availableWeekdays is list && data.availableWeekdays.size() <= 7)) &&
+        (!('availableDates' in data) || (data.availableDates is list && data.availableDates.size() <= 90)) &&
+        (!('blockedDates' in data) || (data.blockedDates is list && data.blockedDates.size() <= 90)) &&
+        (!('consultationCategory' in data) || (data.consultationCategory is string && data.consultationCategory.size() <= 80)) &&
+        (!('consultationLocation' in data) || (data.consultationLocation is string && data.consultationLocation.size() <= 120)) &&
+        (!('scheduleStartDate' in data) || (data.scheduleStartDate is string && data.scheduleStartDate.size() <= 10)) &&
+        (!('scheduleEndDate' in data) || (data.scheduleEndDate is string && data.scheduleEndDate.size() <= 10)) &&
+        (!('dateSchedules' in data) || (data.dateSchedules is map && data.dateSchedules.size() <= 90)) &&
+        (!('weekdaySchedules' in data) || (data.weekdaySchedules is map && data.weekdaySchedules.size() <= 7)) &&
+        (!('timeSlots' in data) || (data.timeSlots is list && data.timeSlots.size() <= 48)) &&
+        (!('startTime' in data) || (data.startTime is string && data.startTime.size() <= 16)) &&
+        (!('endTime' in data) || (data.endTime is string && data.endTime.size() <= 16)) &&
+        (!('slotDurationMinutes' in data) || (data.slotDurationMinutes is int && data.slotDurationMinutes >= 5 && data.slotDurationMinutes <= 180)) &&
+        (!('defaultSlotCapacity' in data) || (data.defaultSlotCapacity is int && data.defaultSlotCapacity >= 1 && data.defaultSlotCapacity <= 50)) &&
+        (!('availabilityStatus' in data) || data.availabilityStatus in ['Available', 'On Leave', 'Unavailable']) &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 300000)) &&
+        (!('isPlaceholder' in data) || data.isPlaceholder is bool) &&
+        (!('sortOrder' in data) || data.sortOrder is int) &&
+        (!('version' in data) || data.version is int) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidSpecialization(data) {
+      return data.keys().hasAll(['name', 'active']) &&
+        data.keys().hasOnly(['name', 'description', 'active', 'sortOrder', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.active is bool &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 400)) &&
+        (!('sortOrder' in data) || data.sortOrder is int) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidService(data) {
+      return data.keys().hasAll(['name', 'description', 'active']) &&
+        data.keys().hasOnly([
+          'name', 'description', 'details', 'iconKey',
+          'relatedDoctorId', 'isPlaceholder', 'active', 'sortOrder'
+        ]) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.description is string && data.description.size() >= 2 && data.description.size() <= 500 &&
+        data.active is bool &&
+        (!('details' in data) || (data.details is string && data.details.size() <= 600)) &&
+        (!('iconKey' in data) || (data.iconKey is string && data.iconKey.size() <= 40)) &&
+        (!('relatedDoctorId' in data) || (data.relatedDoctorId is string && data.relatedDoctorId.size() <= 128)) &&
+        (!('isPlaceholder' in data) || data.isPlaceholder is bool) &&
+        (!('sortOrder' in data) || data.sortOrder is int);
+    }
+
+    function isValidDiagnosticService(data) {
+      return data.keys().hasAll(['category', 'name', 'active']) &&
+        data.keys().hasOnly([
+          'category', 'name', 'description', 'availableWeekdays',
+          'timeSlots', 'defaultSlotCapacity', 'isPlaceholder',
+          'active', 'sortOrder', 'updatedAt'
+        ]) &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 120 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 160 &&
+        data.active is bool &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
+        (!('availableWeekdays' in data) || (data.availableWeekdays is list && data.availableWeekdays.size() <= 7)) &&
+        (!('timeSlots' in data) || (data.timeSlots is list && data.timeSlots.size() <= 48)) &&
+        (!('defaultSlotCapacity' in data) || (data.defaultSlotCapacity is int && data.defaultSlotCapacity >= 1 && data.defaultSlotCapacity <= 50)) &&
+        (!('isPlaceholder' in data) || data.isPlaceholder is bool) &&
+        (!('sortOrder' in data) || data.sortOrder is int) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidClinicInfo(data) {
+      return data.keys().hasAll(['clinicName', 'phone', 'address']) &&
+        data.keys().hasOnly([
+          'clinicName', 'tagline', 'introduction', 'mission', 'vision',
+          'approach', 'facilitiesSummary', 'phone', 'whatsappNumber',
+          'whatsappDisplay', 'email', 'address', 'landmark',
+          'openingHoursLabel', 'mapsUrl', 'updatedAt'
+        ]) &&
+        data.clinicName is string && data.clinicName.size() >= 1 && data.clinicName.size() <= 120 &&
+        data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 32 &&
+        data.address is string && data.address.size() >= 5 && data.address.size() <= 400 &&
+        (!('tagline' in data) || (data.tagline is string && data.tagline.size() <= 180)) &&
+        (!('introduction' in data) || (data.introduction is string && data.introduction.size() <= 1200)) &&
+        (!('mission' in data) || (data.mission is string && data.mission.size() <= 800)) &&
+        (!('vision' in data) || (data.vision is string && data.vision.size() <= 800)) &&
+        (!('approach' in data) || (data.approach is string && data.approach.size() <= 800)) &&
+        (!('facilitiesSummary' in data) || (data.facilitiesSummary is string && data.facilitiesSummary.size() <= 800)) &&
+        (!('whatsappNumber' in data) || (data.whatsappNumber is string && data.whatsappNumber.size() <= 32)) &&
+        (!('whatsappDisplay' in data) || (data.whatsappDisplay is string && data.whatsappDisplay.size() <= 32)) &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+        (!('landmark' in data) || (data.landmark is string && data.landmark.size() <= 200)) &&
+        (!('openingHoursLabel' in data) || (data.openingHoursLabel is string && data.openingHoursLabel.size() <= 300)) &&
+        (!('mapsUrl' in data) || (data.mapsUrl is string && data.mapsUrl.size() <= 400)) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidClinicSettings(data) {
+      return data.keys().hasAll(['tokenPrefix', 'tokenPadding', 'tokenResetPolicy']) &&
+        data.keys().hasOnly([
+          'tokenPrefix', 'tokenPadding', 'tokenResetPolicy',
+          'onlineNumberPrefix', 'offlineNumberPrefix', 'numberPadding',
+          'defaultSlotCapacity', 'whatsappDestination',
+          'whatsappTemplate', 'googleSpreadsheetId', 'googleSpreadsheetUrl',
+          'lastSheetsSyncAt', 'timeZone', 'updatedAt', 'updatedBy'
+        ]) &&
+        data.tokenPrefix is string && data.tokenPrefix.size() >= 1 && data.tokenPrefix.size() <= 4 &&
+        data.tokenPadding is int && data.tokenPadding >= 2 && data.tokenPadding <= 4 &&
+        data.tokenResetPolicy in ['daily', 'monthly', 'never'] &&
+        (!('onlineNumberPrefix' in data) || (data.onlineNumberPrefix is string && data.onlineNumberPrefix.size() <= 8)) &&
+        (!('offlineNumberPrefix' in data) || (data.offlineNumberPrefix is string && data.offlineNumberPrefix.size() <= 8)) &&
+        (!('numberPadding' in data) || (data.numberPadding is int && data.numberPadding >= 2 && data.numberPadding <= 6)) &&
+        (!('defaultSlotCapacity' in data) || (data.defaultSlotCapacity is int && data.defaultSlotCapacity >= 1 && data.defaultSlotCapacity <= 50)) &&
+        (!('whatsappDestination' in data) || (data.whatsappDestination is string && data.whatsappDestination.size() <= 20)) &&
+        (!('whatsappTemplate' in data) || (data.whatsappTemplate is string && data.whatsappTemplate.size() <= 1200)) &&
+        (!('googleSpreadsheetId' in data) || (data.googleSpreadsheetId is string && data.googleSpreadsheetId.size() <= 120)) &&
+        (!('googleSpreadsheetUrl' in data) || (data.googleSpreadsheetUrl is string && data.googleSpreadsheetUrl.size() <= 300)) &&
+        (!('lastSheetsSyncAt' in data) || (data.lastSheetsSyncAt is string && data.lastSheetsSyncAt.size() <= 64)) &&
+        (!('timeZone' in data) || (data.timeZone is string && data.timeZone.size() <= 40)) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp) &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 160));
+    }
+
+    function isValidSocialLink(data) {
+      return data.keys().hasAll(['platform', 'label', 'url', 'active']) &&
+        data.keys().hasOnly(['platform', 'label', 'handle', 'url', 'isPlaceholder', 'active']) &&
+        data.platform in ['instagram', 'facebook', 'youtube', 'whatsapp'] &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 80 &&
+        data.url is string && data.url.size() <= 300 &&
+        data.active is bool &&
+        (!('handle' in data) || (data.handle is string && data.handle.size() <= 120)) &&
+        (!('isPlaceholder' in data) || data.isPlaceholder is bool);
+    }
+
+    function isValidGalleryItem(data) {
+      return data.keys().hasAll(['title', 'category', 'imageUrl', 'active']) &&
+        data.keys().hasOnly([
+          'title', 'category', 'caption', 'imageUrl', 'isRealPhoto',
+          'active', 'sortOrder', 'updatedAt', 'updatedBy'
+        ]) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 64 &&
+        data.imageUrl is string && data.imageUrl.size() >= 5 && data.imageUrl.size() <= 350000 &&
+        data.active is bool &&
+        (!('caption' in data) || (data.caption is string && data.caption.size() <= 500)) &&
+        (!('isRealPhoto' in data) || data.isRealPhoto is bool) &&
+        (!('sortOrder' in data) || data.sortOrder is int) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp) &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 160));
+    }
+
+    function isValidTokenCounter(data, queueId) {
+      return data.keys().hasAll(['queueId', 'currentSequence', 'prefix', 'periodDate', 'updatedAt']) &&
+        data.keys().hasOnly(['queueId', 'currentSequence', 'prefix', 'periodDate', 'updatedAt']) &&
+        data.queueId == queueId &&
+        isValidId(data.queueId) &&
+        data.currentSequence is int && data.currentSequence >= 1 && data.currentSequence <= 100000 &&
+        data.prefix is string && data.prefix.size() >= 1 && data.prefix.size() <= 8 &&
+        isValidDateStr(data.periodDate) &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidAppointmentCounter(data, counterId) {
+      return data.keys().hasAll(['counterId', 'bookingType', 'currentSequence', 'prefix', 'periodDate', 'updatedAt']) &&
+        data.keys().hasOnly(['counterId', 'bookingType', 'currentSequence', 'prefix', 'periodDate', 'updatedAt']) &&
+        data.counterId == counterId &&
+        isValidId(data.counterId) &&
+        data.bookingType in ['ONLINE', 'OFFLINE'] &&
+        data.currentSequence is int && data.currentSequence >= 1 && data.currentSequence <= 100000 &&
+        data.prefix in ['ON', 'OFF'] &&
+        isValidDateStr(data.periodDate) &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidAvailabilityLock(data) {
+      return data.keys().hasAll(['doctorId', 'date', 'timeSlot', 'status']) &&
+        data.keys().hasOnly([
+          'doctorId', 'date', 'timeSlot', 'status', 'tokenNumber',
+          'capacity', 'bookedCount', 'pendingCount', 'enabled',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.doctorId) &&
+        isValidDateStr(data.date) &&
+        isValidTimeSlot(data.timeSlot) &&
+        data.status in ['open', 'booked', 'full', 'blocked'] &&
+        (!('tokenNumber' in data) || (data.tokenNumber is int && data.tokenNumber >= 0 && data.tokenNumber <= 100000)) &&
+        (!('capacity' in data) || (data.capacity is int && data.capacity >= 1 && data.capacity <= 50)) &&
+        (!('bookedCount' in data) || (data.bookedCount is int && data.bookedCount >= 0 && data.bookedCount <= 50)) &&
+        (!('pendingCount' in data) || (data.pendingCount is int && data.pendingCount >= 0 && data.pendingCount <= 50)) &&
+        (!('enabled' in data) || data.enabled is bool) &&
+        (!('createdAt' in data) || data.createdAt is timestamp) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidAppointment(data, referenceId) {
+      return data.keys().hasAll([
+          'referenceId', 'queueId', 'slotLockId', 'tokenNumber', 'tokenDisplay',
+          'patientName', 'mobileNumber', 'age', 'doctorId', 'doctorName',
+          'serviceId', 'serviceName', 'date', 'timeSlot', 'reason',
+          'status', 'whatsappStatus', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'referenceId', 'queueId', 'slotLockId', 'tokenNumber', 'tokenDisplay',
+          'appointmentNumber', 'bookingType', 'bookingCategory', 'testCategory',
+          'testName', 'referringDoctor', 'queuePosition',
+          'patientName', 'mobileNumber', 'age', 'doctorId', 'doctorName',
+          'specialization', 'serviceId', 'serviceName', 'date', 'appointmentDay',
+          'timeSlot', 'reason', 'source', 'status', 'whatsappStatus',
+          'confirmationMessageStatus', 'confirmationOpenedAtIso',
+          'notes', 'decidedBy', 'decidedAtIso', 'confirmedAtIso', 'confirmedAtMs',
+          'clientOpId', 'updatedBy', 'version', 'lastSyncOpId',
+          'kanbanStage', 'gender', 'billingStatus', 'checkedInAtIso',
+          'vitalsDoneAtIso', 'doctorStartedAtIso', 'billingReadyAtIso',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.referenceId == referenceId &&
+        isValidRefId(data.referenceId) &&
+        isValidId(data.queueId) &&
+        isValidId(data.slotLockId) &&
+        data.tokenNumber is int && data.tokenNumber >= 0 && data.tokenNumber <= 100000 &&
+        isValidTokenDisplay(data.tokenDisplay) &&
+        (!('appointmentNumber' in data) || isValidAppointmentNumber(data.appointmentNumber)) &&
+        (!('bookingType' in data) || data.bookingType in ['ONLINE', 'OFFLINE']) &&
+        (!('bookingCategory' in data) || data.bookingCategory in ['DOCTOR', 'LAB']) &&
+        (!('testCategory' in data) || (data.testCategory is string && data.testCategory.size() <= 120)) &&
+        (!('testName' in data) || (data.testName is string && data.testName.size() <= 160)) &&
+        (!('referringDoctor' in data) || (data.referringDoctor is string && data.referringDoctor.size() <= 120)) &&
+        (!('queuePosition' in data) || (data.queuePosition is int && data.queuePosition >= 0 && data.queuePosition <= 100000)) &&
+        data.patientName is string && data.patientName.size() >= 2 && data.patientName.size() <= 120 &&
+        isValidPhone(data.mobileNumber) &&
+        data.age is int && data.age >= 0 && data.age <= 120 &&
+        isValidId(data.doctorId) &&
+        data.doctorName is string && data.doctorName.size() >= 2 && data.doctorName.size() <= 160 &&
+        (!('specialization' in data) || (data.specialization is string && data.specialization.size() <= 120)) &&
+        isValidId(data.serviceId) &&
+        data.serviceName is string && data.serviceName.size() >= 2 && data.serviceName.size() <= 160 &&
+        isValidDateStr(data.date) &&
+        (!('appointmentDay' in data) || (data.appointmentDay is string && data.appointmentDay.size() <= 32)) &&
+        isValidTimeSlot(data.timeSlot) &&
+        data.reason is string && data.reason.size() <= 500 &&
+        (!('source' in data) || data.source in ['online', 'walk_in', 'offline']) &&
+        isValidStatus(data.status) &&
+        data.whatsappStatus in ['pending', 'sent', 'unconfigured', 'failed'] &&
+        (!('confirmationMessageStatus' in data) || data.confirmationMessageStatus in ['NOT SENT', 'OPENED / AWAITING SEND', 'SENT', 'FAILED']) &&
+        (!('confirmationOpenedAtIso' in data) || (data.confirmationOpenedAtIso is string && data.confirmationOpenedAtIso.size() <= 64)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 600)) &&
+        (!('decidedBy' in data) || (data.decidedBy is string && data.decidedBy.size() <= 160)) &&
+        (!('decidedAtIso' in data) || (data.decidedAtIso is string && data.decidedAtIso.size() <= 64)) &&
+        (!('confirmedAtIso' in data) || (data.confirmedAtIso is string && data.confirmedAtIso.size() <= 64)) &&
+        (!('confirmedAtMs' in data) || data.confirmedAtMs is int) &&
+        (!('clientOpId' in data) || (data.clientOpId is string && data.clientOpId.size() <= 80)) &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 160)) &&
+        (!('version' in data) || data.version is int) &&
+        (!('lastSyncOpId' in data) || (data.lastSyncOpId is string && data.lastSyncOpId.size() <= 80)) &&
+        (!('kanbanStage' in data) || data.kanbanStage in ['checked_in', 'vitals_triage', 'with_doctor', 'billing_pharmacy']) &&
+        (!('gender' in data) || (data.gender is string && data.gender.size() <= 24)) &&
+        (!('billingStatus' in data) || data.billingStatus in ['Pending', 'Paid', 'Not Required']) &&
+        (!('checkedInAtIso' in data) || (data.checkedInAtIso is string && data.checkedInAtIso.size() <= 64)) &&
+        (!('vitalsDoneAtIso' in data) || (data.vitalsDoneAtIso is string && data.vitalsDoneAtIso.size() <= 64)) &&
+        (!('doctorStartedAtIso' in data) || (data.doctorStartedAtIso is string && data.doctorStartedAtIso.size() <= 64)) &&
+        (!('billingReadyAtIso' in data) || (data.billingReadyAtIso is string && data.billingReadyAtIso.size() <= 64));
+    }
+
+    function isValidPublicStatus(data, referenceId) {
+      return data.keys().hasAll([
+          'referenceId', 'queueId', 'tokenNumber', 'tokenDisplay',
+          'doctorId', 'doctorName', 'serviceName', 'date', 'timeSlot',
+          'status', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'referenceId', 'queueId', 'tokenNumber', 'tokenDisplay',
+          'appointmentNumber', 'bookingType', 'bookingCategory',
+          'testCategory', 'testName', 'queuePosition',
+          'doctorId', 'doctorName', 'specialization', 'serviceName',
+          'date', 'appointmentDay', 'timeSlot', 'status', 'updatedAt'
+        ]) &&
+        data.referenceId == referenceId &&
+        isValidRefId(data.referenceId) &&
+        isValidId(data.queueId) &&
+        data.tokenNumber is int && data.tokenNumber >= 0 && data.tokenNumber <= 100000 &&
+        isValidTokenDisplay(data.tokenDisplay) &&
+        (!('appointmentNumber' in data) || isValidAppointmentNumber(data.appointmentNumber)) &&
+        (!('bookingType' in data) || data.bookingType in ['ONLINE', 'OFFLINE']) &&
+        (!('bookingCategory' in data) || data.bookingCategory in ['DOCTOR', 'LAB']) &&
+        (!('testCategory' in data) || (data.testCategory is string && data.testCategory.size() <= 120)) &&
+        (!('testName' in data) || (data.testName is string && data.testName.size() <= 160)) &&
+        (!('queuePosition' in data) || (data.queuePosition is int && data.queuePosition >= 0 && data.queuePosition <= 100000)) &&
+        isValidId(data.doctorId) &&
+        data.doctorName is string && data.doctorName.size() >= 2 && data.doctorName.size() <= 160 &&
+        (!('specialization' in data) || (data.specialization is string && data.specialization.size() <= 120)) &&
+        data.serviceName is string && data.serviceName.size() >= 2 && data.serviceName.size() <= 160 &&
+        isValidDateStr(data.date) &&
+        (!('appointmentDay' in data) || (data.appointmentDay is string && data.appointmentDay.size() <= 32)) &&
+        isValidTimeSlot(data.timeSlot) &&
+        isValidStatus(data.status) &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidLabRequest(data) {
+      return data.keys().hasAll(['patientName', 'requestedTest', 'requestDate', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'patientName', 'patientReference', 'requestedTest', 'requestDate',
+          'status', 'assignedStaffEmail', 'assignedStaffName', 'completedBy',
+          'completedAtIso', 'notes', 'statusHistory',
+          'labKanbanStage', 'sampleCollectedAtIso', 'testingStartedAtIso',
+          'reportReadyAtIso', 'reportUrl', 'reportNotes',
+          'version', 'createdAt', 'updatedAt'
+        ]) &&
+        data.patientName is string && data.patientName.size() >= 2 && data.patientName.size() <= 120 &&
+        data.requestedTest is string && data.requestedTest.size() >= 2 && data.requestedTest.size() <= 200 &&
+        isValidDateStr(data.requestDate) &&
+        isValidLabStatus(data.status) &&
+        (!('patientReference' in data) || (data.patientReference is string && data.patientReference.size() <= 64)) &&
+        (!('assignedStaffEmail' in data) || (data.assignedStaffEmail is string && data.assignedStaffEmail.size() <= 160)) &&
+        (!('assignedStaffName' in data) || (data.assignedStaffName is string && data.assignedStaffName.size() <= 120)) &&
+        (!('completedBy' in data) || (data.completedBy is string && data.completedBy.size() <= 160)) &&
+        (!('completedAtIso' in data) || (data.completedAtIso is string && data.completedAtIso.size() <= 64)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 600)) &&
+        (!('statusHistory' in data) || (data.statusHistory is list && data.statusHistory.size() <= 30)) &&
+        (!('labKanbanStage' in data) || data.labKanbanStage in ['ordered', 'sample_collected', 'testing_processing', 'report_ready']) &&
+        (!('sampleCollectedAtIso' in data) || (data.sampleCollectedAtIso is string && data.sampleCollectedAtIso.size() <= 64)) &&
+        (!('testingStartedAtIso' in data) || (data.testingStartedAtIso is string && data.testingStartedAtIso.size() <= 64)) &&
+        (!('reportReadyAtIso' in data) || (data.reportReadyAtIso is string && data.reportReadyAtIso.size() <= 64)) &&
+        (!('reportUrl' in data) || (data.reportUrl is string && data.reportUrl.size() <= 500)) &&
+        (!('reportNotes' in data) || (data.reportNotes is string && data.reportNotes.size() <= 800)) &&
+        (!('version' in data) || data.version is int) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll(['entityType', 'entityId', 'action', 'summary', 'actorEmail', 'createdAt']) &&
+        data.keys().hasOnly([
+          'entityType', 'entityId', 'action', 'summary', 'actorEmail',
+          'actorName', 'actorRole', 'previousValue', 'newValue',
+          'timestampIso', 'syncStatus', 'createdAt'
+        ]) &&
+        data.entityType is string && data.entityType.size() >= 1 && data.entityType.size() <= 40 &&
+        data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128 &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 80 &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 400 &&
+        data.actorEmail is string && data.actorEmail.size() <= 160 &&
+        (!('actorName' in data) || (data.actorName is string && data.actorName.size() <= 120)) &&
+        (!('actorRole' in data) || (data.actorRole is string && data.actorRole.size() <= 40)) &&
+        (!('previousValue' in data) || (data.previousValue is string && data.previousValue.size() <= 400)) &&
+        (!('newValue' in data) || (data.newValue is string && data.newValue.size() <= 400)) &&
+        (!('timestampIso' in data) || (data.timestampIso is string && data.timestampIso.size() <= 64)) &&
+        (!('syncStatus' in data) || (data.syncStatus is string && data.syncStatus.size() <= 40)) &&
+        data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    function isValidSyncLog(data) {
+      return data.keys().hasAll(['operationId', 'recordType', 'recordId', 'status', 'target', 'createdAt']) &&
+        data.keys().hasOnly([
+          'operationId', 'recordType', 'recordId', 'action', 'status',
+          'target', 'retryCount', 'actorEmail', 'details', 'timestampIso', 'createdAt'
+        ]) &&
+        data.operationId is string && data.operationId.size() >= 4 && data.operationId.size() <= 80 &&
+        data.recordType is string && data.recordType.size() >= 2 && data.recordType.size() <= 40 &&
+        data.recordId is string && data.recordId.size() >= 1 && data.recordId.size() <= 128 &&
+        data.status in ['Synced', 'Pending Sync', 'Sync Failed', 'Server Unavailable', 'Google Sheets Unavailable'] &&
+        data.target in ['Firestore', 'Google Sheets', 'Both'] &&
+        (!('retryCount' in data) || (data.retryCount is int && data.retryCount >= 0 && data.retryCount <= 1000)) &&
+        (!('action' in data) || (data.action is string && data.action.size() <= 80)) &&
+        (!('actorEmail' in data) || (data.actorEmail is string && data.actorEmail.size() <= 160)) &&
+        (!('details' in data) || (data.details is string && data.details.size() <= 400)) &&
+        (!('timestampIso' in data) || (data.timestampIso is string && data.timestampIso.size() <= 64)) &&
+        data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    function isValidStaffMember(data, emailKey) {
+      return data.keys().hasAll(['email', 'displayName', 'role', 'active']) &&
+        data.keys().hasOnly([
+          'email', 'displayName', 'role', 'active', 'linkedDoctorId', 'createdBy',
+          'invitedAtIso', 'lastUpdatedBy', 'statusNote', 'createdAt', 'updatedAt'
+        ]) &&
+        data.email == emailKey &&
+        isValidEmailKey(data.email) &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 120 &&
+        data.role in ['super_admin', 'receptionist', 'lab_staff', 'doctor'] &&
+        data.active is bool &&
+        (!('linkedDoctorId' in data) || (data.linkedDoctorId is string && data.linkedDoctorId.size() <= 128)) &&
+        (!('createdBy' in data) || (data.createdBy is string && data.createdBy.size() <= 160)) &&
+        (!('invitedAtIso' in data) || (data.invitedAtIso is string && data.invitedAtIso.size() <= 64)) &&
+        (!('lastUpdatedBy' in data) || (data.lastUpdatedBy is string && data.lastUpdatedBy.size() <= 160)) &&
+        (!('statusNote' in data) || (data.statusNote is string && data.statusNote.size() <= 300)) &&
+        (!('createdAt' in data) || data.createdAt is timestamp) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidWebsiteContentDoc(data) {
+      return data.keys().hasAll(['content', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['content', 'status', 'version', 'publishedAtIso', 'updatedAt', 'updatedBy']) &&
+        data.content is map &&
+        data.updatedBy is string && data.updatedBy.size() <= 160 &&
+        (!('status' in data) || data.status in ['draft', 'published']) &&
+        (!('version' in data) || data.version is int) &&
+        (!('publishedAtIso' in data) || (data.publishedAtIso is string && data.publishedAtIso.size() <= 64)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWebsiteVersionDoc(data) {
+      return data.keys().hasAll(['version', 'label', 'content', 'publishedBy', 'publishedAtIso', 'createdAt']) &&
+        data.keys().hasOnly(['version', 'label', 'content', 'publishedBy', 'publishedAtIso', 'createdAt']) &&
+        data.version is int && data.version >= 0 &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 140 &&
+        data.content is map &&
+        data.publishedBy is string && data.publishedBy.size() <= 160 &&
+        data.publishedAtIso is string && data.publishedAtIso.size() <= 64 &&
+        data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    // ---------- Public Clinic Content (Super Admin Write) ----------
+    match /doctors/{doctorId} {
+      allow get: if isValidId(doctorId);
+      allow list: if resource.data.active == true || isAnyStaff();
+      allow create, update: if isSuperAdmin() && isValidId(doctorId) && isValidDoctor(incoming());
+      allow delete: if isSuperAdmin() && isValidId(doctorId);
+    }
+
+    match /specializations/{specId} {
+      allow get: if isValidId(specId);
+      allow list: if resource.data.active == true || isAnyStaff();
+      allow create, update: if isSuperAdmin() && isValidId(specId) && isValidSpecialization(incoming());
+      allow delete: if isSuperAdmin() && isValidId(specId);
+    }
+
+    match /services/{serviceId} {
+      allow get: if isValidId(serviceId);
+      allow list: if resource.data.active == true || isSuperAdmin();
+      allow create, update: if isSuperAdmin() && isValidId(serviceId) && isValidService(incoming());
+      allow delete: if isSuperAdmin() && isValidId(serviceId);
+    }
+
+    match /diagnosticServices/{serviceId} {
+      allow get: if isValidId(serviceId);
+      allow list: if resource.data.active == true || isAnyStaff();
+      allow create, update: if isSuperAdmin() && isValidId(serviceId) && isValidDiagnosticService(incoming());
+      allow delete: if isSuperAdmin() && isValidId(serviceId);
+    }
+
+    match /clinicInformation/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if resource.data.clinicName is string;
+      allow create, update: if isSuperAdmin() && isValidId(docId) && isValidClinicInfo(incoming());
+      allow delete: if isSuperAdmin() && isValidId(docId);
+    }
+
+    match /clinicSettings/{docId} {
+      allow get, list: if isAnyStaff();
+      allow create, update: if isSuperAdmin() && isValidId(docId) && isValidClinicSettings(incoming());
+      allow delete: if isSuperAdmin() && isValidId(docId);
+    }
+
+    match /socialLinks/{linkId} {
+      allow get: if isValidId(linkId);
+      allow list: if resource.data.active == true || isSuperAdmin();
+      allow create, update: if isSuperAdmin() && isValidId(linkId) && isValidSocialLink(incoming());
+      allow delete: if isSuperAdmin() && isValidId(linkId);
+    }
+
+    match /galleryItems/{itemId} {
+      allow get: if isValidId(itemId) && (resource.data.active == true || isSuperAdmin());
+      allow list: if resource.data.active == true || isSuperAdmin();
+      allow create, update: if isSuperAdmin() && isValidId(itemId) && isValidGalleryItem(incoming());
+      allow delete: if isSuperAdmin() && isValidId(itemId);
+    }
+
+    // ---------- Atomic Daily Queue Token Counters ----------
+    match /tokenCounters/{queueId} {
+      allow get: if isValidId(queueId);
+      allow list: if isReceptionist();
+      allow create: if isReceptionist() && isValidId(queueId) &&
+        isValidTokenCounter(incoming(), queueId) &&
+        incoming().currentSequence == 1 &&
+        incoming().prefix == '#';
+      allow update: if isReceptionist() && isValidId(queueId) &&
+        isValidTokenCounter(incoming(), queueId) &&
+        (
+          (
+            incoming().currentSequence == existing().currentSequence + 1 &&
+            incoming().queueId == existing().queueId &&
+            incoming().prefix == existing().prefix &&
+            incoming().periodDate == existing().periodDate &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['currentSequence', 'updatedAt'])
+          ) || isSuperAdmin()
+        );
+      allow delete: if isSuperAdmin() && isValidId(queueId);
+    }
+
+    // ---------- Separate Online / Offline Appointment Number Counters ----------
+    match /appointmentCounters/{counterId} {
+      allow get, list: if isReceptionist();
+      allow create: if isReceptionist() && isValidId(counterId) &&
+        isValidAppointmentCounter(incoming(), counterId) &&
+        incoming().currentSequence == 1;
+      allow update: if isReceptionist() && isValidId(counterId) &&
+        isValidAppointmentCounter(incoming(), counterId) &&
+        (
+          (
+            incoming().currentSequence == existing().currentSequence + 1 &&
+            incoming().counterId == existing().counterId &&
+            incoming().bookingType == existing().bookingType &&
+            incoming().prefix == existing().prefix &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['currentSequence', 'updatedAt'])
+          ) || isSuperAdmin()
+        );
+      allow delete: if isSuperAdmin() && isValidId(counterId);
+    }
+
+    // ---------- PII-Free Slot Capacity & Schedule Controls ----------
+    match /availability/{slotLockId} {
+      allow get: if isValidId(slotLockId);
+      allow list: if resource.data.status in ['open', 'booked', 'full', 'blocked'];
+      // Patients may reserve 1 pending slot up to configured capacity when creating a Pending Approval request.
+      allow create: if isValidId(slotLockId) &&
+        isValidAvailabilityLock(incoming()) &&
+        (
+          isReceptionist() ||
+          (
+            incoming().pendingCount == 1 &&
+            incoming().bookedCount == 0 &&
+            incoming().capacity >= 1 &&
+            incoming().enabled == true &&
+            incoming().status in ['open', 'full']
+          )
+        );
+      allow update: if isValidId(slotLockId) &&
+        isValidAvailabilityLock(incoming()) &&
+        (
+          isReceptionist() ||
+          (
+            existing().enabled == true &&
+            existing().status != 'blocked' &&
+            incoming().enabled == existing().enabled &&
+            incoming().capacity == existing().capacity &&
+            incoming().bookedCount == existing().bookedCount &&
+            incoming().pendingCount == existing().pendingCount + 1 &&
+            (incoming().bookedCount + incoming().pendingCount) <= incoming().capacity &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['pendingCount', 'status', 'updatedAt'])
+          )
+        );
+      allow delete: if isSuperAdmin() && isValidId(slotLockId);
+    }
+
+    // ---------- Private Appointments (Super Admin, Receptionist & Assigned Doctor Only) ----------
+    match /appointments/{referenceId} {
+      allow get, list: if isReceptionist() || isOwnDoctorAppointment(resource.data);
+      allow create: if isValidRefId(referenceId) &&
+        isValidAppointment(incoming(), referenceId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          // Public online booking: STRICTLY Pending Approval, no official appointmentNumber or token yet!
+          (
+            incoming().status == 'Pending Approval' &&
+            incoming().bookingType == 'ONLINE' &&
+            incoming().appointmentNumber == '' &&
+            incoming().tokenNumber == 0 &&
+            incoming().tokenDisplay == '' &&
+            incoming().whatsappStatus in ['pending', 'unconfigured'] &&
+            existsAfter(/databases/$(database)/documents/availability/$(incoming().slotLockId)) &&
+            getAfter(/databases/$(database)/documents/availability/$(incoming().slotLockId)).data.enabled == true &&
+            (
+              getAfter(/databases/$(database)/documents/availability/$(incoming().slotLockId)).data.bookedCount +
+              getAfter(/databases/$(database)/documents/availability/$(incoming().slotLockId)).data.pendingCount
+            ) <= getAfter(/databases/$(database)/documents/availability/$(incoming().slotLockId)).data.capacity &&
+            existsAfter(/databases/$(database)/documents/publicStatus/$(referenceId)) &&
+            getAfter(/databases/$(database)/documents/publicStatus/$(referenceId)).data.status == 'Pending Approval'
+          ) ||
+          // Authorized staff (Super Admin / Receptionist): direct Offline confirmation
+          (
+            isReceptionist() &&
+            incoming().bookingType == 'OFFLINE' &&
+            incoming().status in ['Confirmed', 'Booked'] &&
+            incoming().tokenNumber >= 1 &&
+            incoming().appointmentNumber != ''
+          )
+        );
+      allow update: if isValidRefId(referenceId) &&
+        isValidAppointment(incoming(), referenceId) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().referenceId == existing().referenceId &&
+        incoming().updatedAt == request.time &&
+        (
+          isSuperAdmin() ||
+          (
+            isReceptionist() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'notes', 'appointmentNumber', 'tokenNumber', 'tokenDisplay',
+              'queuePosition', 'decidedBy', 'decidedAtIso', 'confirmedAtIso', 'confirmedAtMs',
+              'updatedBy', 'version', 'lastSyncOpId', 'whatsappStatus',
+              'confirmationMessageStatus', 'confirmationOpenedAtIso',
+              'kanbanStage', 'billingStatus', 'checkedInAtIso', 'vitalsDoneAtIso',
+              'doctorStartedAtIso', 'billingReadyAtIso', 'updatedAt'
+            ])
+          ) ||
+          (
+            isOwnDoctorAppointment(existing()) &&
+            incoming().doctorId == existing().doctorId &&
+            incoming().tokenNumber == existing().tokenNumber &&
+            incoming().tokenDisplay == existing().tokenDisplay &&
+            incoming().appointmentNumber == existing().appointmentNumber &&
+            incoming().status in ['Waiting', 'In Consultation', 'Completed', 'No Show'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'notes', 'kanbanStage', 'doctorStartedAtIso',
+              'billingReadyAtIso', 'updatedBy', 'version', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isSuperAdmin() && isValidRefId(referenceId);
+    }
+
+    // ---------- PII-Free Public Status Lookup ----------
+    match /publicStatus/{referenceId} {
+      allow get: if isValidRefId(referenceId);
+      allow list: if isReceptionist();
+      allow create: if isValidRefId(referenceId) &&
+        isValidPublicStatus(incoming(), referenceId) &&
+        (
+          (
+            incoming().status == 'Pending Approval' &&
+            incoming().tokenNumber == 0 &&
+            existsAfter(/databases/$(database)/documents/appointments/$(referenceId)) &&
+            getAfter(/databases/$(database)/documents/appointments/$(referenceId)).data.status == 'Pending Approval'
+          ) ||
+          (
+            isReceptionist() &&
+            incoming().status in ['Confirmed', 'Booked']
+          )
+        );
+      allow update: if isValidRefId(referenceId) &&
+        isValidPublicStatus(incoming(), referenceId) &&
+        incoming().referenceId == existing().referenceId &&
+        (
+          (
+            isReceptionist() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'appointmentNumber', 'tokenNumber', 'tokenDisplay',
+              'queuePosition', 'bookingType', 'updatedAt'
+            ])
+          ) ||
+          (
+            isDoctor() &&
+            linkedDoctorId() != '' &&
+            existing().doctorId == linkedDoctorId() &&
+            incoming().status in ['Waiting', 'In Consultation', 'Completed', 'No Show'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if isSuperAdmin() && isValidRefId(referenceId);
+    }
+
+    // ---------- Laboratory Requests (Super Admin & Lab Staff) ----------
+    match /laboratoryRequests/{labId} {
+      allow get, list: if isLabStaff() || isReceptionist();
+      allow create: if (isSuperAdmin() || isReceptionist()) && isValidId(labId) && isValidLabRequest(incoming());
+      allow update: if isLabStaff() &&
+        isValidId(labId) &&
+        isValidLabRequest(incoming()) &&
+        (
+          isSuperAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'assignedStaffEmail', 'assignedStaffName',
+            'completedBy', 'completedAtIso', 'notes', 'statusHistory',
+            'labKanbanStage', 'sampleCollectedAtIso', 'testingStartedAtIso',
+            'reportReadyAtIso', 'reportUrl', 'reportNotes', 'version', 'updatedAt'
+          ])
+        );
+      allow delete: if isSuperAdmin() && isValidId(labId);
+    }
+
+    // ---------- Activity & Sync Audit Logs (Super Admin Read, Append-Only) ----------
+    match /activityLogs/{logId} {
+      allow get, list: if isSuperAdmin();
+      allow create: if isAnyStaff() && isValidId(logId) && isValidActivityLog(incoming());
+      allow update, delete: if false;
+    }
+
+    match /syncLogs/{logId} {
+      allow get, list: if isSuperAdmin();
+      allow create: if isAnyStaff() && isValidId(logId) && isValidSyncLog(incoming());
+      allow update, delete: if false;
+    }
+
+    // ---------- No-Code Website Editor Content & Version Backups ----------
+    match /websiteContent/{docId} {
+      allow get: if docId == 'published' || (docId == 'draft' && isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create, update: if isSuperAdmin() && docId in ['draft', 'published'] && isValidWebsiteContentDoc(incoming());
+      allow delete: if isSuperAdmin() && docId == 'draft';
+    }
+
+    match /websiteVersions/{versionId} {
+      allow get, list: if isSuperAdmin();
+      allow create: if isSuperAdmin() && isValidId(versionId) && isValidWebsiteVersionDoc(incoming());
+      allow update, delete: if false;
+    }
+
+    // ---------- Staff Role Directory (Keyed by Lowercase Email) ----------
+    match /staffDirectory/{emailKey} {
+      allow get: if isSuperAdmin() || (isVerifiedUser() && userEmail() == emailKey);
+      allow list: if isSuperAdmin();
+      allow create, update: if isSuperAdmin() && isValidEmailKey(emailKey) && isValidStaffMember(incoming(), emailKey);
+      allow delete: if isSuperAdmin() && isValidEmailKey(emailKey);
+    }
+
+    // ---------- Legacy Admin Allowlist ----------
+    match /admins/{uid} {
+      allow get: if isSuperAdmin() || (isVerifiedUser() && request.auth.uid == uid);
+      allow list, create, update, delete: if isSuperAdmin();
+    }
+
+    // ---------- Startup Connectivity Probe ----------
+    match /test/connection {
+      allow get: if true;
+      allow write: if false;
+    }
+  }
+}
